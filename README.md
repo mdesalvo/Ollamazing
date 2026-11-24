@@ -13,7 +13,7 @@ Ollamazing puts your whole [Ollama](https://ollama.com) installation in one dash
 <table>
 <tr>
 <td width="50%" align="center" valign="top"><img src="docs/screenshots/catalog.jpg" alt="The model catalog with its filters" width="100%"/><br/><b>A faceted catalog of every ollama.com model</b><br/>Narrow the list by class, capabilities, parameters, memory and price per million tokens.</td>
-<td width="50%" align="center" valign="top"><img src="docs/screenshots/catalog-tags.jpg" alt="Tags of a model with their memory fit" width="100%"/><br/><b>Every tag tells whether it fits</b><br/>On the GPU or in the RAM that Ollama runs on. "Use this model" hands you ready-to-copy snippets for the terminal, curl, Python and any OpenAI-compatible client.</td>
+<td width="50%" align="center" valign="top"><img src="docs/screenshots/catalog-tags.jpg" alt="Tags of a model with their memory fit" width="100%"/><br/><b>Every tag tells whether it fits</b><br/>On the GPU or in the RAM that Ollama runs on. "Use this model" hands you ready-to-copy snippets for the terminal, curl and any OpenAI-compatible client.</td>
 </tr>
 <tr>
 <td width="50%" align="center" valign="top"><img src="docs/screenshots/models.jpg" alt="Installed models with one loaded in memory" width="100%"/><br/><b>Your models, on disk and in memory</b><br/>See what is installed and what sits in memory; warm a model up before you need it, update it or remove it.</td>
