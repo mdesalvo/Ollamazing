@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
+    <!-- The executable is named after the product; the namespaces keep following the folders. -->
+    <AssemblyName>ollamazing</AssemblyName>
+    <RootNamespace>Ollamazing.Web</RootNamespace>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>
 
