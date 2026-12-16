@@ -2,6 +2,7 @@
 @inherits LiveComponentBase
 @inject PullManager PullManager
 @inject ServerStatusMonitor StatusMonitor
+@inject CatalogService CatalogService
 
 <PageTitle>Downloads · Ollamazing</PageTitle>
 
@@ -28,10 +29,20 @@ else
     <SectionCard Title="Pull a model by reference" Margin="@Margin.Bottom4">
         <form @onsubmit="PullTypedReference">
             <FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center" HorizontalGap="8px">
-                <FluentTextInput Appearance="TextInputAppearance.FilledDarker" @bind-Value="typedReference" Immediate="true" Width="100%"
-                                 Placeholder="e.g. qwen3:8b or gpt-oss:120b-cloud" AriaLabel="Model reference" />
+                @* Only catalog entries are suggested, so only what the catalog lists can be pulled from here. *@
+                <FluentAutocomplete TOption="ReferenceSuggestion" TValue="string" InputAppearance="TextInputAppearance.FilledDarker" Width="100%"
+                                    Placeholder="e.g. qwen3:8b or gpt-oss:120b-cloud" AriaLabel="Model reference" Multiple="false" MaximumOptionsSearch="MaxSuggestions"
+                                    OnOptionsSearch="SearchReferencesAsync" OptionText="suggestion => suggestion.Reference" OptionValue="suggestion => suggestion.Reference"
+                                    SelectedItem="chosenSuggestion" SelectedItemChanged="OnSuggestionChosen">
+                    <OptionTemplate>
+                        <FluentStack Orientation="Orientation.Horizontal" HorizontalGap="12px" VerticalAlignment="VerticalAlignment.Center">
+                            <FluentText Nowrap="true">@context.Reference</FluentText>
+                            <FluentText Size="TextSize.Size200" Class="muted" Truncate="true">@context.Detail</FluentText>
+                        </FluentStack>
+                    </OptionTemplate>
+                </FluentAutocomplete>
                 <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary"
-                              Disabled="@(!StatusMonitor.Current.IsReachable || string.IsNullOrWhiteSpace(typedReference))">Pull</FluentButton>
+                              Disabled="@(!StatusMonitor.Current.IsReachable || chosenSuggestion is null)">Pull</FluentButton>
             </FluentStack>
         </form>
     </SectionCard>
@@ -106,8 +117,14 @@ else
 </FluentStack>
 
 @code {
-    /// <summary>Model reference typed by hand into the pull box.</summary>
-    private string? typedReference = "";
+    /// <summary>Most catalog entries the pull box lists at once.</summary>
+    private const int MaxSuggestions = 10;
+
+    /// <summary>Catalog entry picked in the pull box; null while nothing is picked.</summary>
+    private ReferenceSuggestion? chosenSuggestion;
+
+    /// <summary>A reference the pull box proposes, with what tells it apart: the description of a model or the size of a tag.</summary>
+    private sealed record ReferenceSuggestion(string Reference, string Detail);
 
     /// <summary>Subscribes the page to the notifications that change what it shows.</summary>
     protected override void OnInitialized()
@@ -116,6 +133,56 @@ else
         Watch(handler => PullManager.Changed += handler, handler => PullManager.Changed -= handler);
         Watch(handler => StatusMonitor.Changed += handler, handler => StatusMonitor.Changed -= handler);
     }
+
+    /// <summary>Lists the catalog models or tags matching the text typed in the pull box.</summary>
+    private async Task SearchReferencesAsync(OptionsSearchEventArgs<ReferenceSuggestion> search)
+    {
+        // A blank box proposes nothing rather than the whole catalog.
+        string searchText = search.Text?.Trim() ?? "";
+        if (searchText.Length == 0)
+        {
+            search.Items = [];
+            return;
+        }
+
+        // Typing a tag needs the tags of the model, which the catalog reads from ollama.com only on demand.
+        int colonIndex = searchText.IndexOf(':');
+        if (colonIndex > 0)
+            await CatalogService.EnsureTagsAsync(searchText[..colonIndex]);
+
+        // The list holds catalog entries only, so a text matching nothing opens no list at all.
+        search.Items = CatalogMatches(searchText, colonIndex);
+    }
+
+    /// <summary>Catalog models or tags that match a typed reference, most relevant first.</summary>
+    private List<ReferenceSuggestion> CatalogMatches(string searchText, int colonIndex)
+    {
+        // A colon means the model is named and its tag is being typed, so the tags of that model are proposed.
+        if (colonIndex > 0)
+        {
+            // Tags are matched by their start, as the user writes them from the left; an unknown model has none to offer.
+            string tagPrefix = searchText[(colonIndex + 1)..];
+            return (CatalogService.Find(searchText[..colonIndex])?.Tags ?? [])
+                .Where(tag => tag.TagName.StartsWith(tagPrefix, StringComparison.OrdinalIgnoreCase))
+                .Take(MaxSuggestions)
+                .Select(tag => new ReferenceSuggestion(tag.FullName, tag.IsCloud ? "cloud" : Display.Bytes(tag.SizeBytes)))
+                .ToList();
+        }
+
+        // Model names starting with the text come first, then those containing it, each group in popularity order.
+        return CatalogService.Models
+            .Where(model => model.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(model => model.Name.StartsWith(searchText, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
+            .ThenBy(model => model.PopularityRank)
+            .Take(MaxSuggestions)
+            .Select(model => new ReferenceSuggestion(model.Name, model.Description))
+            .ToList();
+    }
+
+    /// <summary>Remembers the reference picked in the pull box, which the Pull button sends.</summary>
+    private void OnSuggestionChosen(ReferenceSuggestion? suggestion) =>
+        // Clearing the box drops the pick, which disables the Pull button again.
+        chosenSuggestion = suggestion;
 
     /// <summary>Badge colour of a download: brand while running, then the colour of its outcome.</summary>
     private static BadgeColor StateColor(PullState state) => state switch
@@ -132,17 +199,17 @@ else
         _ => BadgeColor.Subtle
     };
 
-    /// <summary>Starts a pull for the reference typed by hand and clears the box.</summary>
+    /// <summary>Starts a pull for the catalog entry picked in the box and clears it.</summary>
     private void PullTypedReference()
     {
-        // Blank input has nothing to pull.
-        if (string.IsNullOrWhiteSpace(typedReference))
+        // Nothing picked means nothing to pull.
+        if (chosenSuggestion is null)
             return;
 
-        // Models outside the official catalog (user namespaces or private registries) are reachable only by a typed reference.
-        PullManager.StartPull(typedReference.Trim());
+        // The picked catalog entry names the model or the exact tag to download.
+        PullManager.StartPull(chosenSuggestion.Reference);
 
         // The box empties so the next reference starts from a clean field.
-        typedReference = "";
+        chosenSuggestion = null;
     }
 }

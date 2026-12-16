@@ -1,0 +1,13 @@
+@* Pay-as-you-go cloud rates of a model per million tokens, one row per rate, as the catalog and the local models show them. *@
+
+<FluentDataGrid Items="Prices.AsQueryable()" RowSize="DataGridRowSize.Small" GridTemplateColumns="1fr 1fr 1fr 1fr" Style="max-width: 560px;">
+    <TemplateColumn Title="Rate">@context.Label</TemplateColumn>
+    <TemplateColumn Title="Input" Align="DataGridCellAlignment.End">@Display.Price(context.Input)</TemplateColumn>
+    <TemplateColumn Title="Cached input" Align="DataGridCellAlignment.End">@Display.Price(context.CachedInput)</TemplateColumn>
+    <TemplateColumn Title="Output" Align="DataGridCellAlignment.End">@Display.Price(context.Output)</TemplateColumn>
+</FluentDataGrid>
+
+@code {
+    /// <summary>Rates to list, as read from the pricing page of ollama.com.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<CatalogPrice> Prices { get; set; } = [];
+}

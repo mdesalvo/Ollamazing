@@ -1,0 +1,42 @@
+/*
+    Marks of the cost chart, the only part Fluent UI has no component for. They are drawn on Fluent design tokens,
+    so they follow the theme: series hues from the palette tokens, neutrals for gridlines and the hover.
+*/
+.usage-chart-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: var(--borderRadiusSmall); }
+
+.usage-chart-body { display: grid; grid-template-columns: 64px 1fr; height: 220px; }
+
+/* Tick labels sit centred on their gridline, so the axis keeps a little headroom above the top one. */
+.usage-chart-y-axis { position: relative; margin: 8px 0; }
+::deep .usage-chart-y-label { position: absolute; right: 8px; transform: translateY(50%); font-variant-numeric: tabular-nums; }
+
+.usage-chart-plot { position: relative; margin: 8px 0; }
+.usage-chart-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--colorNeutralStroke2); }
+.usage-chart-grid.is-baseline { border-top-color: var(--colorNeutralStroke1); }
+
+/* The hover targets lie under the marks, which let the pointer through to them. */
+.usage-chart-hits, .usage-chart-columns { position: absolute; inset: 0; display: flex; }
+.usage-chart-hit { flex: 1; position: relative; border-radius: var(--borderRadiusMedium); }
+.usage-chart-hit.is-hovered { background: var(--colorSubtleBackgroundHover); }
+.usage-chart-plot.is-lines .usage-chart-hit.is-hovered { background: none; }
+.usage-chart-plot.is-lines .usage-chart-hit.is-hovered::after {
+    content: ""; position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px solid var(--colorNeutralStroke1);
+}
+
+.usage-chart-columns { pointer-events: none; }
+.usage-chart-column { flex: 1; display: flex; flex-direction: column-reverse; align-items: center; }
+.usage-chart-segment { width: 60%; max-width: 32px; min-height: 1px; box-sizing: border-box; }
+/* A surface-coloured gap separates the models stacked in one bar; only the top of the bar is rounded. */
+.usage-chart-segment + .usage-chart-segment { border-bottom: 2px solid var(--colorNeutralBackground1); }
+.usage-chart-segment:last-child { border-radius: 4px 4px 0 0; }
+
+.usage-chart-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.usage-chart-lines polyline { fill: none; stroke-width: 2px; stroke-linejoin: round; stroke-linecap: round; }
+
+.usage-chart-point {
+    position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, 50%);
+    box-shadow: 0 0 0 2px var(--colorNeutralBackground1); pointer-events: none;
+}
+
+.usage-chart-x-axis { display: flex; margin-left: 64px; }
+::deep .usage-chart-x-label { flex: 1; min-width: 0; overflow: visible; }

@@ -77,7 +77,7 @@
             }
             @if (Updater.Progress is { IsRunning: true, CanCancel: true })
             {
-                <FluentButton Appearance="ButtonAppearance.Outline" OnClick="Updater.Cancel">Cancel</FluentButton>
+                <FluentButton Appearance="ButtonAppearance.Outline" Color="var(--colorPaletteRedForeground1)" OnClick="Updater.Cancel">Cancel</FluentButton>
             }
         </Actions>
         <ChildContent>

@@ -1,102 +1,67 @@
-@* Ready-to-copy snippets that call one model through the local Ollama server, one tab per way of using it. *@
+@* Ready-to-copy commands that use one model through the local Ollama server, one row per tool. *@
 @inject IOptions<OllamaOptions> OllamaOptions
 @inject IJSRuntime JS
 
 <FluentStack Orientation="Orientation.Vertical" VerticalGap="8px" Margin="@Margin.Top3">
     <FluentDivider />
     <FluentText Size="TextSize.Size300" Weight="TextWeight.Semibold">Use this model</FluentText>
-    <FluentTabs>
-        @foreach (Snippet snippet in BuildSnippets())
-        {
-            <FluentTab Header="@snippet.Title">
-                <FluentStack Orientation="Orientation.Vertical" VerticalGap="8px">
-                    <FluentText As="TextTag.Pre" Font="TextFont.Monospace" Size="TextSize.Size200" Style="margin: 0; white-space: pre-wrap;">@snippet.Code</FluentText>
-                    <FluentStack Orientation="Orientation.Horizontal">
-                        <FluentButton Size="ButtonSize.Small" Appearance="ButtonAppearance.Outline" OnClick="() => CopyAsync(snippet)">@(copiedTitle == snippet.Title ? "Copied" : "Copy")</FluentButton>
-                    </FluentStack>
-                </FluentStack>
-            </FluentTab>
-        }
-    </FluentTabs>
+    <FluentDataGrid Items="BuildSnippets()" GridTemplateColumns="1fr 4fr auto">
+        <TemplateColumn Title="Tool">@context.Title</TemplateColumn>
+        <TemplateColumn Title="Command">
+            <FluentText Font="TextFont.Monospace" Size="TextSize.Size200" Style="white-space: pre-wrap; word-break: break-all;">@context.Code</FluentText>
+        </TemplateColumn>
+        <TemplateColumn Title="" Align="DataGridCellAlignment.End">
+            <FluentButton Size="ButtonSize.Small" Appearance="ButtonAppearance.Outline" OnClick="() => CopyAsync(context)">@(copiedTitle == context.Title ? "Copied" : "Copy")</FluentButton>
+        </TemplateColumn>
+    </FluentDataGrid>
 </FluentStack>
 
 @code {
-    /// <summary>Pull reference the snippets call, such as "qwen3:8b".</summary>
+    /// <summary>Coding agents that <c>ollama launch</c> starts from the terminal, with the integration name it knows each one by.</summary>
+    private static readonly (string Tool, string Integration)[] AgentIntegrations =
+    [
+        ("Claude Code", "claude"),
+        ("Codex", "codex"),
+        ("Copilot CLI", "copilot"),
+        ("OpenCode", "opencode"),
+        ("Droid", "droid"),
+        ("Qwen Code", "qwen"),
+        ("Kimi Code CLI", "kimi")
+    ];
+
+    /// <summary>Pull reference the commands use, such as "qwen3:8b".</summary>
     [Parameter, EditorRequired] public string ModelReference { get; set; } = "";
 
-    /// <summary>True for embedding models, whose snippets compute vectors instead of chatting.</summary>
+    /// <summary>True for embedding models, which compute vectors and cannot drive a chat or an agent.</summary>
     [Parameter] public bool IsEmbedding { get; set; }
 
-    /// <summary>One tab of the component: the way of calling the model and the text to copy.</summary>
+    /// <summary>One row of the table: the tool and the command to copy.</summary>
     private sealed record Snippet(string Title, string Code);
 
-    /// <summary>Title of the snippet copied last, shown as "Copied" for a moment.</summary>
+    /// <summary>Title of the command copied last, shown as "Copied" for a moment.</summary>
     private string? copiedTitle;
 
-    /// <summary>Builds the snippets for the current model, chat or embedding according to its kind.</summary>
-    private IReadOnlyList<Snippet> BuildSnippets()
+    /// <summary>Builds the rows for the current model, chat and agents or embedding according to its kind.</summary>
+    private IQueryable<Snippet> BuildSnippets()
     {
         // The configured server address loses its trailing slash so appended paths do not double it.
         string baseUrl = OllamaOptions.Value.BaseUrl.TrimEnd('/');
 
-        // Embedding models cannot be run from the terminal, so they get vector snippets and no Terminal tab.
+        // Embedding models only answer the embed endpoint, so neither the terminal chat nor the agents can use them.
         if (IsEmbedding)
-        {
-            return
-            [
-                new Snippet("curl", $$"""
-                    curl {{baseUrl}}/api/embed -d '{
-                      "model": "{{ModelReference}}",
-                      "input": "Why is the sky blue?"
-                    }'
-                    """),
-                new Snippet("Python", $$"""
-                    from ollama import Client
+            return new[] { new Snippet("curl", $$"""curl {{baseUrl}}/api/embed -d '{"model": "{{ModelReference}}", "input": "Why is the sky blue?"}'""") }.AsQueryable();
 
-                    client = Client(host="{{baseUrl}}")
-                    response = client.embed(model="{{ModelReference}}", input="Why is the sky blue?")
-                    print(len(response.embeddings[0]))
-                    """),
-                new Snippet("OpenAI-compatible", $$"""
-                    from openai import OpenAI
-
-                    client = OpenAI(base_url="{{baseUrl}}/v1", api_key="ollama")
-                    response = client.embeddings.create(model="{{ModelReference}}", input="Why is the sky blue?")
-                    print(len(response.data[0].embedding))
-                    """)
-            ];
-        }
-
-        // Chat models can also be tried straight from the terminal.
-        return
-        [
-            new Snippet("Terminal", $$"""
-                ollama run {{ModelReference}}
-                """),
-            new Snippet("curl", $$"""
-                curl {{baseUrl}}/api/chat -d '{
-                  "model": "{{ModelReference}}",
-                  "messages": [{ "role": "user", "content": "Why is the sky blue?" }]
-                }'
-                """),
-            new Snippet("Python", $$"""
-                from ollama import Client
-
-                client = Client(host="{{baseUrl}}")
-                response = client.chat(model="{{ModelReference}}", messages=[{"role": "user", "content": "Why is the sky blue?"}])
-                print(response.message.content)
-                """),
-            new Snippet("OpenAI-compatible", $$"""
-                from openai import OpenAI
-
-                client = OpenAI(base_url="{{baseUrl}}/v1", api_key="ollama")
-                response = client.chat.completions.create(model="{{ModelReference}}", messages=[{"role": "user", "content": "Why is the sky blue?"}])
-                print(response.choices[0].message.content)
-                """)
-        ];
+        // Chat models can be tried in the terminal and over the API, then handed to each coding agent through ollama launch.
+        return new[]
+            {
+                new Snippet("Ollama", $"ollama run {ModelReference}"),
+                new Snippet("curl", $$"""curl {{baseUrl}}/api/chat -d '{"model": "{{ModelReference}}", "messages": [{"role": "user", "content": "Why is the sky blue?"}]}'""")
+            }
+            .Concat(AgentIntegrations.Select(agent => new Snippet(agent.Tool, $"ollama launch {agent.Integration} --model {ModelReference}")))
+            .AsQueryable();
     }
 
-    /// <summary>Copies a snippet to the clipboard and shows "Copied" on its button for two seconds.</summary>
+    /// <summary>Copies a command to the clipboard and shows "Copied" on its button for two seconds.</summary>
     private async Task CopyAsync(Snippet snippet)
     {
         try
@@ -117,7 +82,7 @@
         // The confirmation fades after two seconds.
         await Task.Delay(TimeSpan.FromSeconds(2));
 
-        // A newer copy on another tab keeps its own confirmation.
+        // A newer copy on another row keeps its own confirmation.
         if (copiedTitle == snippet.Title)
             copiedTitle = null;
 

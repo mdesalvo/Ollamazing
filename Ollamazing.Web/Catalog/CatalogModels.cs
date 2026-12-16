@@ -65,6 +65,15 @@ public sealed record CatalogModel
     /// <summary>Downloadable tags only, which are the ones the memory size filter applies to.</summary>
     public IEnumerable<CatalogTag> LocalTags => Tags.Where(tag => !tag.IsCloud);
 
+    /// <summary>Rates that apply to one cloud tag, such as "120b-cloud" or "cloud": those of its variant plus the model-wide ones.</summary>
+    public IReadOnlyList<CatalogPrice> PricesOfCloudTag(string tagName)
+    {
+        // The pricing table names a variant by its size alone, without the cloud suffix the tag carries.
+        string variant = tagName.EndsWith("-cloud", StringComparison.OrdinalIgnoreCase) ? tagName[..^"-cloud".Length] : "";
+        // Rows of other variants bill other weights, so only the model-wide rows and those of this variant apply.
+        return Prices.Where(price => price.Variant is null || price.Variant.Equals(variant, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
     /// <summary>Pull reference used by the quick download button: the "latest" alias when present, else the first tag.</summary>
     public string DefaultPullReference =>
         Tags.FirstOrDefault(tag => tag.IsLatest)?.FullName
@@ -118,6 +127,19 @@ public sealed record CatalogPrice
 
     /// <summary>Rate of generated tokens; null when the model produces no billed output, as embedding models do.</summary>
     public decimal? Output { get; init; }
+
+    /// <summary>Name of the rate by the tag it is restricted to and by its time band, as in "120b" or "off-peak".</summary>
+    public string Label => (Variant, IsOffPeak) switch
+    {
+        // A tag-specific off-peak rate needs both qualifiers.
+        ({ } variant, true) => $"{variant} · off-peak",
+        // A tag-specific rate applies at any time.
+        ({ } variant, false) => variant,
+        // The discounted band of a model-wide rate.
+        (null, true) => "off-peak",
+        // The model-wide rate, which is the peak rate when an off-peak one exists.
+        (null, false) => "standard"
+    };
 }
 
 /// <summary>Content of the "Model pricing" section of ollama.com, indexed by library name.</summary>

@@ -1,5 +1,6 @@
 @using System.Globalization
 @inject IOllamaApiClient OllamaClient
+@inject CatalogService CatalogService
 
 @* Description of an installed model, read through OllamaSharp when its row is expanded. *@
 
@@ -36,8 +37,25 @@ else
         <FluentGridItem Xs="12" Sm="3"><FluentText Class="muted">Context length</FluentText></FluentGridItem>
         <FluentGridItem Xs="12" Sm="9"><FluentText>@(ContextLength(details) ?? "–")</FluentText></FluentGridItem>
 
-        <FluentGridItem Xs="12" Sm="3"><FluentText Class="muted">Digest</FluentText></FluentGridItem>
-        <FluentGridItem Xs="12" Sm="9"><FluentText Font="TextFont.Monospace">@Model.Digest</FluentText></FluentGridItem>
+        @* A cloud model is billed on ollama.com, so its rates are listed among its features. *@
+        @if (CloudCatalogEntry is { } catalogModel)
+        {
+            IReadOnlyList<CatalogPrice> cloudPrices = catalogModel.PricesOfCloudTag(Model.Name[(Model.Name.IndexOf(':') + 1)..]);
+            @if (catalogModel.IsCloudFree || cloudPrices.Count > 0)
+            {
+                <FluentGridItem Xs="12" Sm="3"><FluentText Class="muted" Tooltip="@CatalogService.PricingNote">Cloud pricing · per 1M tokens</FluentText></FluentGridItem>
+                <FluentGridItem Xs="12" Sm="9">
+                    @if (catalogModel.IsCloudFree)
+                    {
+                        <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Success" Content="free" />
+                    }
+                    else
+                    {
+                        <CloudPricing Prices="cloudPrices" />
+                    }
+                </FluentGridItem>
+            }
+        }
 
         @if (!string.IsNullOrWhiteSpace(details.Parameters))
         {
@@ -64,6 +82,11 @@ else
 
     /// <summary>Reason the description could not be read, shown in place of the details.</summary>
     private string? loadError;
+
+    /// <summary>Catalog entry of a cloud model, whose rates it carries; null for a local model or one the catalog does not list.</summary>
+    private CatalogModel? CloudCatalogEntry =>
+        // The catalog lists models by library name, the part of the reference before the tag.
+        Model.IsCloud() ? CatalogService.Find(Model.Name.Split(':')[0]) : null;
 
     /// <summary>Reads the description of the model when its row is first expanded.</summary>
     protected override async Task OnInitializedAsync()

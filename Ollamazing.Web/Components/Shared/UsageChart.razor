@@ -1,0 +1,308 @@
+@* Cost of each cloud model over the hours or days of a usage range, as stacked bars or one line per model. Fluent UI has no chart, so only the marks are drawn on Fluent tokens. *@
+@using System.Globalization
+
+<FluentStack Orientation="Orientation.Vertical" VerticalGap="8px" HorizontalAlignment="HorizontalAlignment.Stretch">
+    <FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center" HorizontalGap="16px" Wrap="true">
+        <FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center" HorizontalGap="16px" VerticalGap="4px" Wrap="true" Width="auto">
+            @foreach (ChartSeries series in seriesList)
+            {
+                <FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center" HorizontalGap="6px" Width="auto">
+                    <span class="usage-chart-swatch" style="background:@series.Color"></span>
+                    <FluentText Size="TextSize.Size200">@series.Name</FluentText>
+                </FluentStack>
+            }
+        </FluentStack>
+        <FluentSpacer />
+        <FluentRadioGroup TValue="ChartKind" Value="chartKind" ValueChanged="ChangeChartKind" Orientation="Orientation.Horizontal" AriaLabel="Chart type">
+            <FluentRadio TValue="ChartKind" Value="ChartKind.Bars" Label="Bars" />
+            <FluentRadio TValue="ChartKind" Value="ChartKind.Lines" Label="Lines" />
+        </FluentRadioGroup>
+    </FluentStack>
+
+    <div class="usage-chart-body">
+        <div class="usage-chart-y-axis">
+            @foreach (decimal tick in yTicks)
+            {
+                <FluentText Size="TextSize.Size100" Class="muted usage-chart-y-label" Nowrap="true" Style="@($"bottom:{Percent(tick)}%")">@Display.Price(tick)</FluentText>
+            }
+        </div>
+
+        <div class="usage-chart-plot @(chartKind == ChartKind.Lines ? "is-lines" : "")" role="img" aria-label="@Summary">
+            @foreach (decimal tick in yTicks)
+            {
+                <div class="usage-chart-grid @(tick == 0 ? "is-baseline" : "")" style="bottom:@Percent(tick)%"></div>
+            }
+
+            @* The hover targets span whole buckets under the marks, so a bucket is reachable even where it spent nothing. *@
+            <div class="usage-chart-hits">
+                @for (int bucketIndex = 0; bucketIndex < Buckets.Count; bucketIndex++)
+                {
+                    <div id="@BucketAnchor(bucketIndex)" class="usage-chart-hit @(bucketIndex == hoveredIndex ? "is-hovered" : "")"></div>
+                }
+            </div>
+
+            @if (chartKind == ChartKind.Bars)
+            {
+                <div class="usage-chart-columns">
+                    @for (int bucketIndex = 0; bucketIndex < Buckets.Count; bucketIndex++)
+                    {
+                        <div class="usage-chart-column">
+                            @foreach (ChartSeries series in seriesList.Where(series => series.Values[bucketIndex] > 0))
+                            {
+                                <div class="usage-chart-segment" style="height:@Percent(series.Values[bucketIndex])%; background:@series.Color"></div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <svg class="usage-chart-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                    @foreach (ChartSeries series in seriesList)
+                    {
+                        <polyline points="@LinePoints(series)" style="stroke:@series.Color" vector-effect="non-scaling-stroke" />
+                    }
+                </svg>
+                @if (hoveredIndex is { } pointIndex)
+                {
+                    @foreach (ChartSeries series in seriesList)
+                    {
+                        <span class="usage-chart-point" style="left:@BucketCenter(pointIndex)%; bottom:@Percent(series.Values[pointIndex])%; background:@series.Color"></span>
+                    }
+                }
+            }
+        </div>
+    </div>
+
+    <div class="usage-chart-x-axis">
+        @for (int index = 0; index < Buckets.Count; index++)
+        {
+            @* The label is drawn after the loop has moved on, so it keeps its own copy of the bucket index. *@
+            int bucketIndex = index;
+            <FluentText Size="TextSize.Size100" Class="muted usage-chart-x-label" Align="TextAlign.Center" Nowrap="true">@(bucketIndex % xLabelStride == 0 ? BucketLabel(Buckets[bucketIndex]) : "")</FluentText>
+        }
+    </div>
+</FluentStack>
+
+@* One Fluent tooltip per bucket; its content changes with the range, so it is drawn in place rather than through the tooltip service. *@
+@for (int index = 0; index < Buckets.Count; index++)
+{
+    int bucketIndex = index;
+    <FluentTooltip Anchor="@BucketAnchor(bucketIndex)" UseTooltipService="false" Positioning="Positioning.Above" Delay="0"
+                   OnToggle="toggle => OnBucketTooltipToggle(bucketIndex, toggle)">
+        <FluentStack Orientation="Orientation.Vertical" VerticalGap="4px">
+            <FluentText Size="TextSize.Size200" Weight="TextWeight.Semibold" Nowrap="true">@BucketTitle(Buckets[bucketIndex])</FluentText>
+            @foreach (ChartSeries series in seriesList.Where(series => series.Values[bucketIndex] > 0).OrderByDescending(series => series.Values[bucketIndex]))
+            {
+                <FluentStack Orientation="Orientation.Horizontal" VerticalAlignment="VerticalAlignment.Center" HorizontalGap="8px">
+                    <span class="usage-chart-swatch" style="background:@series.Color"></span>
+                    <FluentText Size="TextSize.Size200" Nowrap="true">@series.Name</FluentText>
+                    <FluentSpacer />
+                    <FluentText Size="TextSize.Size200" Nowrap="true">@Display.Price(series.Values[bucketIndex])</FluentText>
+                </FluentStack>
+            }
+            @if (seriesList.Count > 1)
+            {
+                <FluentStack Orientation="Orientation.Horizontal" HorizontalGap="8px">
+                    <FluentText Size="TextSize.Size200" Weight="TextWeight.Semibold">Total</FluentText>
+                    <FluentSpacer />
+                    <FluentText Size="TextSize.Size200" Weight="TextWeight.Semibold" Nowrap="true">@Display.Price(seriesList.Sum(series => series.Values[bucketIndex]))</FluentText>
+                </FluentStack>
+            }
+        </FluentStack>
+    </FluentTooltip>
+}
+
+@code {
+    /// <summary>Hues of the series in the order they are assigned, as Fluent tokens that follow the theme.</summary>
+    /// <remarks>No blue, which belongs to the brand of the dark theme, nor red, which reads as the orange; the order keeps neighbours apart for colour-blind readers.</remarks>
+    private static readonly string[] SeriesColors =
+    [
+        "var(--colorPaletteDarkOrangeBorderActive)",
+        "var(--colorPaletteLightTealBorderActive)",
+        "var(--colorPaletteMarigoldBorderActive)",
+        "var(--colorPaletteBerryBorderActive)",
+        "var(--colorPaletteLightGreenBorderActive)"
+    ];
+
+    /// <summary>Neutral hue of the series that gathers the models beyond the palette.</summary>
+    private const string OtherColor = "var(--colorNeutralStrokeAccessible)";
+
+    /// <summary>Most labels the time axis carries before it starts skipping buckets.</summary>
+    private const int MaxXLabels = 8;
+
+    /// <summary>Hours or days of the range in chronological order, as returned by ollama.com.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<UsageBucket> Buckets { get; set; } = [];
+
+    /// <summary>Width of each bucket, "hour" or "day", which decides how the buckets are labelled.</summary>
+    [Parameter] public string? Granularity { get; set; }
+
+    /// <summary>Drawing chosen by the user, kept while the range changes.</summary>
+    private ChartKind chartKind = ChartKind.Bars;
+
+    /// <summary>Models drawn, each with its cost in every bucket.</summary>
+    private List<ChartSeries> seriesList = [];
+
+    /// <summary>Values of the horizontal gridlines, from zero to the top of the scale.</summary>
+    private List<decimal> yTicks = [];
+
+    /// <summary>Value at the top of the plot, a round number at or above the highest mark.</summary>
+    private decimal scaleMax = 1;
+
+    /// <summary>Every how many buckets the time axis prints a label.</summary>
+    private int xLabelStride = 1;
+
+    /// <summary>Prefix of the identifiers the tooltips are anchored to, unique to this chart.</summary>
+    private readonly string anchorPrefix = $"usage-chart-{Guid.NewGuid():N}";
+
+    /// <summary>Bucket whose tooltip is open, highlighted in the plot; null when no tooltip is open.</summary>
+    private int? hoveredIndex;
+
+    /// <summary>Description of the chart for assistive technologies, which cannot read the marks.</summary>
+    private string Summary =>
+        // The table under the chart carries the figures, so the description names what the chart shows and its total.
+        $"Cost of {Display.Quantity(seriesList.Count, "model")} per {(IsHourly ? "hour" : "day")}, {Display.Price(seriesList.Sum(series => series.Values.Sum()))} in all";
+
+    /// <summary>True when each bucket is an hour, as in the 24h range.</summary>
+    private bool IsHourly => Granularity == "hour";
+
+    /// <summary>Rebuilds series and scale from the buckets of the range on screen.</summary>
+    protected override void OnParametersSet()
+    {
+        // Total cost of each model over the range decides which models get their own series.
+        Dictionary<string, decimal> costByModel = [];
+        foreach (ModelUsage group in Buckets.SelectMany(bucket => bucket.Groups))
+            costByModel[ModelName(group)] = costByModel.GetValueOrDefault(ModelName(group)) + group.UsageUsd;
+
+        // Models that cost nothing would lie flat on the baseline, so only those that spent credits are drawn.
+        List<string> spendingModels = costByModel.Where(model => model.Value > 0).OrderByDescending(model => model.Value).Select(model => model.Key).ToList();
+
+        // Beyond the palette the cheapest models fold into one series rather than reusing a hue.
+        bool needsOther = spendingModels.Count > SeriesColors.Length;
+        List<string> namedModels = spendingModels.Take(needsOther ? SeriesColors.Length - 1 : SeriesColors.Length)
+                                                 .Order(StringComparer.OrdinalIgnoreCase).ToList();
+
+        // Hues follow the model names rather than their rank, so a model keeps its colour when the range changes its cost.
+        seriesList = namedModels.Select((model, slot) => new ChartSeries(model, SeriesColors[slot], new decimal[Buckets.Count])).ToList();
+        if (needsOther)
+            seriesList.Add(new ChartSeries("Other", OtherColor, new decimal[Buckets.Count]));
+
+        // Each bucket adds the cost of every model to its own series; models without one add it to Other.
+        for (int bucketIndex = 0; bucketIndex < Buckets.Count; bucketIndex++)
+        {
+            foreach (ModelUsage group in Buckets[bucketIndex].Groups)
+            {
+                // A model left out for spending nothing adds nothing to any series.
+                ChartSeries? series = seriesList.Find(candidate => candidate.Name == ModelName(group))
+                                      ?? (needsOther && spendingModels.Contains(ModelName(group)) ? seriesList[^1] : null);
+                if (series is not null)
+                    series.Values[bucketIndex] += group.UsageUsd;
+            }
+        }
+
+        // The new series need a scale that fits the drawing on screen.
+        BuildScale();
+
+        // Long ranges label only some buckets, so the dates never run into each other.
+        xLabelStride = Math.Max(1, (int)Math.Ceiling(Buckets.Count / (double)MaxXLabels));
+
+        // A shorter range may no longer have the bucket that was under the pointer.
+        if (hoveredIndex >= Buckets.Count)
+            hoveredIndex = null;
+    }
+
+    /// <summary>Switches between bars and lines, rescaling the plot to the new drawing.</summary>
+    private void ChangeChartKind(ChartKind kind)
+    {
+        // The choice survives later range changes, which rebuild the series but keep the drawing.
+        chartKind = kind;
+        // Bars and lines reach different heights, so the scale follows the drawing.
+        BuildScale();
+    }
+
+    /// <summary>Chooses a round top for the scale of the current drawing and the gridlines under it.</summary>
+    private void BuildScale()
+    {
+        // Stacked bars reach the cost of the whole bucket, lines only the cost of the busiest model.
+        decimal highestMark = chartKind == ChartKind.Bars
+            ? Enumerable.Range(0, Buckets.Count).Select(bucketIndex => seriesList.Sum(series => series.Values[bucketIndex])).DefaultIfEmpty().Max()
+            : seriesList.SelectMany(series => series.Values).DefaultIfEmpty().Max();
+
+        // A range without cost still needs a scale; the page shows the chart only when something was spent.
+        decimal rawStep = highestMark > 0 ? highestMark / 4 : 0.25m;
+
+        // The step is the first of 1, 2, 2.5, 5 and 10 times a power of ten that covers a quarter of the highest mark.
+        decimal magnitude = (decimal)Math.Pow(10, Math.Floor(Math.Log10((double)rawStep)));
+        decimal step = new[] { 1m, 2m, 2.5m, 5m, 10m }.Select(factor => factor * magnitude).First(candidate => candidate >= rawStep);
+
+        // The top of the plot is the first step at or above the highest mark, so the tallest mark stays inside it.
+        scaleMax = Math.Max(step, Math.Ceiling(highestMark / step) * step);
+        yTicks = Enumerable.Range(0, (int)(scaleMax / step) + 1).Select(tickIndex => tickIndex * step).ToList();
+    }
+
+    /// <summary>Height of a value in the plot, from 0 at the baseline to 100 at the top of the scale.</summary>
+    private string Percent(decimal value) =>
+        // The invariant culture keeps the decimal point CSS expects whatever the culture of the server.
+        (value / scaleMax * 100).ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>Horizontal position of the middle of a bucket, from 0 to 100.</summary>
+    private string BucketCenter(int bucketIndex) =>
+        // Line vertices and hover points sit over the middle of the bar the bucket would have.
+        ((bucketIndex + 0.5) * 100 / Buckets.Count).ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>Vertices of the line of a model, in the 100 by 100 space of the plot.</summary>
+    private string LinePoints(ChartSeries series) =>
+        // The vertical axis of the drawing grows downwards, so the height of each value is counted from the bottom.
+        string.Join(' ', series.Values.Select((value, bucketIndex) =>
+            $"{BucketCenter(bucketIndex)},{(100 - value / scaleMax * 100).ToString("0.###", CultureInfo.InvariantCulture)}"));
+
+    /// <summary>Short label of a bucket on the time axis, such as "14:00" or "Dec 9".</summary>
+    private string BucketLabel(UsageBucket bucket) =>
+        // Hours read in the local clock; days are the UTC days ollama.com counts by.
+        IsHourly ? bucket.From.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) : bucket.From.UtcDateTime.ToString("MMM d", CultureInfo.InvariantCulture);
+
+    /// <summary>Full label of a bucket in the tooltip, flagging the one still running.</summary>
+    private string BucketTitle(UsageBucket bucket)
+    {
+        // The hour carries its day too, since the 24h range spans midnight.
+        string title = IsHourly
+            ? bucket.From.ToLocalTime().ToString("ddd MMM d, HH:mm", CultureInfo.InvariantCulture)
+            : bucket.From.UtcDateTime.ToString("ddd MMM d", CultureInfo.InvariantCulture);
+        // The running bucket is still collecting cost, so its figures are partial.
+        return bucket.IsPartial ? $"{title} (so far)" : title;
+    }
+
+    /// <summary>Follows the bucket whose tooltip is open, so the lines mode can mark its points.</summary>
+    private void OnBucketTooltipToggle(int bucketIndex, TooltipEventArgs toggle)
+    {
+        // An opening tooltip puts its bucket under the pointer.
+        if (toggle.Opened)
+            hoveredIndex = bucketIndex;
+        // A closing one clears the hover only if no other bucket has taken it in the meantime.
+        else if (hoveredIndex == bucketIndex)
+            hoveredIndex = null;
+    }
+
+    /// <summary>Identifier of the hover target of a bucket, which its tooltip is anchored to.</summary>
+    private string BucketAnchor(int bucketIndex) =>
+        // The prefix keeps the anchors of two charts on one page apart.
+        $"{anchorPrefix}-{bucketIndex}";
+
+    /// <summary>Name a model is drawn and listed under.</summary>
+    private static string ModelName(ModelUsage group) =>
+        // ollama.com always names the model; a missing name is still drawn rather than lost from the totals.
+        group.Model ?? "unknown model";
+
+    /// <summary>Drawings the user can switch between.</summary>
+    private enum ChartKind
+    {
+        /// <summary>One column per bucket with the cost of each model stacked.</summary>
+        Bars,
+
+        /// <summary>One line per model across the buckets.</summary>
+        Lines
+    }
+
+    /// <summary>A model drawn in the chart, with its hue and its cost in each bucket.</summary>
+    private sealed record ChartSeries(string Name, string Color, decimal[] Values);
+}

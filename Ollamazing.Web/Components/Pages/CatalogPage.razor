@@ -136,12 +136,7 @@
                         {
                             <FluentStack Orientation="Orientation.Vertical" VerticalGap="4px">
                                 <FluentText Size="TextSize.Size200" Weight="TextWeight.Semibold" Class="muted" Tooltip="@CatalogService.PricingNote">Cloud pricing · per 1M tokens</FluentText>
-                                <FluentDataGrid Items="model.Prices.AsQueryable()" RowSize="DataGridRowSize.Small" GridTemplateColumns="1fr 1fr 1fr 1fr" Style="max-width: 560px;">
-                                    <TemplateColumn Title="Rate">@PriceLabel(context)</TemplateColumn>
-                                    <TemplateColumn Title="Input" Align="DataGridCellAlignment.End">@Display.Price(context.Input)</TemplateColumn>
-                                    <TemplateColumn Title="Cached input" Align="DataGridCellAlignment.End">@Display.Price(context.CachedInput)</TemplateColumn>
-                                    <TemplateColumn Title="Output" Align="DataGridCellAlignment.End">@Display.Price(context.Output)</TemplateColumn>
-                                </FluentDataGrid>
+                                <CloudPricing Prices="model.Prices" />
                             </FluentStack>
                         }
 
@@ -565,19 +560,6 @@
         return smallest == largest ? Display.Bytes(smallest) : $"{Display.Bytes(smallest)} – {Display.Bytes(largest)}";
     }
 
-    /// <summary>Names a pricing row by the tag it is restricted to and by its time band, as in "120b" or "off-peak".</summary>
-    private static string PriceLabel(CatalogPrice price) => (price.Variant, price.IsOffPeak) switch
-    {
-        // A tag-specific off-peak rate needs both qualifiers.
-        ({ } variant, true) => $"{variant} · off-peak",
-        // A tag-specific rate applies at any time.
-        ({ } variant, false) => variant,
-        // The discounted band of a model-wide rate.
-        (null, true) => "off-peak",
-        // The model-wide rate, which is the peak rate when an off-peak one exists.
-        (null, false) => "standard"
-    };
-
     /// <summary>Tooltip of the cloud cost indicator, listing the input and output price per million tokens of each pricing row.</summary>
     private static string CloudCostHint(CatalogModel model)
     {
@@ -593,7 +575,7 @@
         }
 
         // Several rows are told apart by their rate label.
-        IEnumerable<string> rates = model.Prices.Select(price => $"{PriceLabel(price)} {Display.Price(price.Input)} / {Display.Price(price.Output)}");
+        IEnumerable<string> rates = model.Prices.Select(price => $"{price.Label} {Display.Price(price.Input)} / {Display.Price(price.Output)}");
         return "Cloud usage cost per MTok (in / out): " + string.Join(" · ", rates);
     }
 

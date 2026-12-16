@@ -187,6 +187,11 @@ else
         }
         else
         {
+            @* Requests covered by the plan cost nothing and would draw an empty chart, so it appears only once credits were spent. *@
+            @if (usageTotals.UsageUsd > 0)
+            {
+                <UsageChart Buckets="usage!.Buckets" Granularity="@usage.Granularity" />
+            }
             <FluentDataGrid Items="UsageByModel(usageTotals)" GridTemplateColumns="2fr 1fr 1fr 1fr 1fr 1fr">
                 <TemplateColumn Title="Model">@context.Model</TemplateColumn>
                 <TemplateColumn Title="Requests" Align="DataGridCellAlignment.End">@context.RequestCount.ToString("N0")</TemplateColumn>

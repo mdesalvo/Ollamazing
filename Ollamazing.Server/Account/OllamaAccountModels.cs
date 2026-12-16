@@ -167,9 +167,17 @@ public sealed record UsageResponse
     [JsonPropertyName("until")]
     public DateTimeOffset Until { get; init; }
 
+    /// <summary>Width of each bucket: "hour" for the 24h range and "day" for the longer ones.</summary>
+    [JsonPropertyName("granularity")]
+    public string? Granularity { get; init; }
+
     /// <summary>Counters summed over the whole range.</summary>
     [JsonPropertyName("totals")]
     public UsageTotals? Totals { get; init; }
+
+    /// <summary>Counters of each hour or day of the range in chronological order, the last one still running.</summary>
+    [JsonPropertyName("buckets")]
+    public IReadOnlyList<UsageBucket> Buckets { get; init; } = [];
 }
 
 /// <summary>Counters shared by the totals of a range and by each model within it.</summary>
@@ -200,6 +208,26 @@ public abstract record UsageFigures
 public sealed record UsageTotals : UsageFigures
 {
     /// <summary>Counters of each cloud model used in the range; empty unless the breakdown was requested.</summary>
+    [JsonPropertyName("groups")]
+    public IReadOnlyList<ModelUsage> Groups { get; init; } = [];
+}
+
+/// <summary>Counters of one hour or one day of the range, broken down by model like the totals.</summary>
+public sealed record UsageBucket : UsageFigures
+{
+    /// <summary>Start of the bucket, aligned by ollama.com to the hour or the day in UTC.</summary>
+    [JsonPropertyName("from")]
+    public DateTimeOffset From { get; init; }
+
+    /// <summary>End of the bucket, which for the running one is the moment of the request.</summary>
+    [JsonPropertyName("until")]
+    public DateTimeOffset Until { get; init; }
+
+    /// <summary>True for the bucket still running, whose counters keep growing.</summary>
+    [JsonPropertyName("partial")]
+    public bool IsPartial { get; init; }
+
+    /// <summary>Counters of each cloud model used in the bucket; models without requests in it are absent.</summary>
     [JsonPropertyName("groups")]
     public IReadOnlyList<ModelUsage> Groups { get; init; } = [];
 }
