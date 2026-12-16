@@ -35,9 +35,42 @@ else
                                     OnOptionsSearch="SearchReferencesAsync" OptionText="suggestion => suggestion.Reference" OptionValue="suggestion => suggestion.Reference"
                                     SelectedItem="chosenSuggestion" SelectedItemChanged="OnSuggestionChosen">
                     <OptionTemplate>
-                        <FluentStack Orientation="Orientation.Horizontal" HorizontalGap="12px" VerticalAlignment="VerticalAlignment.Center">
-                            <FluentText Nowrap="true">@context.Reference</FluentText>
-                            <FluentText Size="TextSize.Size200" Class="muted" Truncate="true">@context.Detail</FluentText>
+                        <FluentStack Orientation="Orientation.Vertical" VerticalGap="2px">
+                            <FluentStack Orientation="Orientation.Horizontal" HorizontalGap="6px" VerticalAlignment="VerticalAlignment.Center" Wrap="true">
+                                <FluentText Weight="TextWeight.Semibold" Nowrap="true">@context.Reference</FluentText>
+                                @if (context.IsTag && context.PulledTag is { IsLatest: true })
+                                {
+                                    <FluentBadge Size="BadgeSize.Small" Appearance="BadgeAppearance.Tint" Color="BadgeColor.Subtle" Content="latest" />
+                                }
+                                @if (context.IsTag ? context.PulledTag is { IsCloud: true } : !context.Model.OffersLocal)
+                                {
+                                    <FluentBadge Size="BadgeSize.Small" Appearance="BadgeAppearance.Tint" Color="BadgeColor.Informative" Content="cloud" />
+                                }
+                                @if (IsInstalled(context))
+                                {
+                                    <FluentBadge Size="BadgeSize.Small" Appearance="BadgeAppearance.Tint" Color="BadgeColor.Brand" Content="installed" />
+                                }
+                                @if (!context.IsTag)
+                                {
+                                    @foreach (string capability in context.Model.Capabilities)
+                                    {
+                                        <FluentBadge Size="BadgeSize.Small" Appearance="BadgeAppearance.Tint" Color="BadgeColor.Subtle" Content="@capability" />
+                                    }
+                                }
+                            </FluentStack>
+                            <FluentStack Orientation="Orientation.Horizontal" HorizontalGap="6px" VerticalAlignment="VerticalAlignment.Center">
+                                @if (context.PulledTag is { } pulledTag)
+                                {
+                                    <FluentText Size="TextSize.Size200" Class="muted" Nowrap="true">@(context.IsTag ? "" : $"{pulledTag.TagName} · ")@(pulledTag.IsCloud ? "runs on ollama.com" : Display.Bytes(pulledTag.SizeBytes))</FluentText>
+                                    @if (MemoryFit.Of(pulledTag, StatusMonitor.Current) is { } memoryFit)
+                                    {
+                                        <FluentBadge Size="BadgeSize.Small" Appearance="BadgeAppearance.Tint" Color="@memoryFit.Color" Content="@memoryFit.Label" />
+                                    }
+                                }
+                                @{ string suggestionFacts = SuggestionFacts(context); }
+                                @* The facts follow the size and its fit badge, so they open with the separator only when those come first. *@
+                                <FluentText Size="TextSize.Size200" Class="muted" Truncate="true">@(context.PulledTag is not null && suggestionFacts.Length > 0 ? $"· {suggestionFacts}" : suggestionFacts)</FluentText>
+                            </FluentStack>
                         </FluentStack>
                     </OptionTemplate>
                 </FluentAutocomplete>
@@ -117,14 +150,15 @@ else
 </FluentStack>
 
 @code {
-    /// <summary>Most catalog entries the pull box lists at once.</summary>
-    private const int MaxSuggestions = 10;
+    /// <summary>Most catalog entries the pull box lists at once, kept short since each takes two lines.</summary>
+    private const int MaxSuggestions = 8;
 
     /// <summary>Catalog entry picked in the pull box; null while nothing is picked.</summary>
     private ReferenceSuggestion? chosenSuggestion;
 
-    /// <summary>A reference the pull box proposes, with what tells it apart: the description of a model or the size of a tag.</summary>
-    private sealed record ReferenceSuggestion(string Reference, string Detail);
+    /// <summary>A reference the pull box proposes: one tag of a model or the whole model, which pulls its latest tag.</summary>
+    /// <param name="PulledTag">Tag the reference downloads; null for a model whose tags the catalog has not read yet.</param>
+    private sealed record ReferenceSuggestion(string Reference, CatalogModel Model, CatalogTag? PulledTag, bool IsTag);
 
     /// <summary>Subscribes the page to the notifications that change what it shows.</summary>
     protected override void OnInitialized()
@@ -151,7 +185,17 @@ else
             await CatalogService.EnsureTagsAsync(searchText[..colonIndex]);
 
         // The list holds catalog entries only, so a text matching nothing opens no list at all.
-        search.Items = CatalogMatches(searchText, colonIndex);
+        List<ReferenceSuggestion> catalogMatches = CatalogMatches(searchText, colonIndex);
+
+        // The closest model is the likely pick, so its tags are read to tell what its bare name downloads.
+        if (catalogMatches is [{ IsTag: false, PulledTag: null } closestModel, ..])
+        {
+            await CatalogService.EnsureTagsAsync(closestModel.Model.Name);
+            catalogMatches = CatalogMatches(searchText, colonIndex);
+        }
+
+        // The matches become the options of the list.
+        search.Items = catalogMatches;
     }
 
     /// <summary>Catalog models or tags that match a typed reference, most relevant first.</summary>
@@ -160,24 +204,49 @@ else
         // A colon means the model is named and its tag is being typed, so the tags of that model are proposed.
         if (colonIndex > 0)
         {
-            // Tags are matched by their start, as the user writes them from the left; an unknown model has none to offer.
+            // Tags are matched by their start, as the user writes them from the left.
             string tagPrefix = searchText[(colonIndex + 1)..];
-            return (CatalogService.Find(searchText[..colonIndex])?.Tags ?? [])
+
+            // A model the catalog does not list has no tags to offer.
+            if (CatalogService.Find(searchText[..colonIndex]) is not { } taggedModel)
+                return [];
+
+            // Each matching tag is proposed with its model, whose badges and fit the list shows.
+            return taggedModel.Tags
                 .Where(tag => tag.TagName.StartsWith(tagPrefix, StringComparison.OrdinalIgnoreCase))
                 .Take(MaxSuggestions)
-                .Select(tag => new ReferenceSuggestion(tag.FullName, tag.IsCloud ? "cloud" : Display.Bytes(tag.SizeBytes)))
+                .Select(tag => new ReferenceSuggestion(tag.FullName, taggedModel, tag, IsTag: true))
                 .ToList();
         }
 
-        // Model names starting with the text come first, then those containing it, each group in popularity order.
+        // Model names starting with the text come first, then those containing it, each group in popularity order; each one pulls its latest tag.
         return CatalogService.Models
             .Where(model => model.Name.Contains(searchText, StringComparison.OrdinalIgnoreCase))
             .OrderBy(model => model.Name.StartsWith(searchText, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ThenBy(model => model.PopularityRank)
             .Take(MaxSuggestions)
-            .Select(model => new ReferenceSuggestion(model.Name, model.Description))
+            .Select(model => new ReferenceSuggestion(model.Name, model, model.Tags.FirstOrDefault(tag => tag.IsLatest), IsTag: false))
             .ToList();
     }
+
+    /// <summary>Second-line facts of a suggestion: context and input of a tag, the tag count and description of a model.</summary>
+    private static string SuggestionFacts(ReferenceSuggestion suggestion)
+    {
+        // A tag is told apart by what it accepts, its size and fit being shown beside it.
+        if (suggestion.IsTag)
+            return string.Join(" · ", new[] { suggestion.PulledTag?.ContextWindow is { } context ? $"{context} context" : null, suggestion.PulledTag?.Inputs }.OfType<string>());
+
+        // A model whose tags are known tells how many there are; before they are read its published sizes stand in for them.
+        CatalogModel model = suggestion.Model;
+        string variants = model.TagsLoadedAt is not null ? Display.Quantity(model.Tags.Count, "tag") : string.Join(" · ", model.ParameterSizes);
+        // The description closes the line, cut by the width of the list.
+        return string.Join(" · ", new[] { variants, model.Description }.Where(part => part.Length > 0));
+    }
+
+    /// <summary>True when what the suggestion downloads is already on the server.</summary>
+    private bool IsInstalled(ReferenceSuggestion suggestion) =>
+        // A bare model name pulls its latest tag, which Ollama lists under that tag's full name.
+        suggestion.PulledTag is { } pulledTag && StatusMonitor.Current.LocalModels.Any(local => local.Name.Equals(pulledTag.FullName, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Remembers the reference picked in the pull box, which the Pull button sends.</summary>
     private void OnSuggestionChosen(ReferenceSuggestion? suggestion) =>

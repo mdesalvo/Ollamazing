@@ -189,7 +189,7 @@
                                     </TemplateColumn>
                                     <TemplateColumn Title="Size" SortBy="SizeSort">
                                         <FluentStack Orientation="Orientation.Horizontal" HorizontalGap="6px" VerticalAlignment="VerticalAlignment.Center">
-                                            @{ MemoryFit? memoryFit = MemoryFitOf(context); }
+                                            @{ MemoryFit? memoryFit = MemoryFit.Of(context, StatusMonitor.Current); }
                                             <FluentText Tooltip="@memoryFit?.Hint">@Display.Bytes(context.SizeBytes)</FluentText>
                                             @if (memoryFit is not null)
                                             {
@@ -250,9 +250,6 @@
     /// <summary>Bytes in one binary gigabyte, the unit of the memory size slider.</summary>
     private const double BytesPerGigabyte = 1024d * 1024 * 1024;
 
-    /// <summary>Share of the inference memory up to which a tag runs comfortably, leaving room for the context and the system.</summary>
-    private const double ComfortableMemoryShare = 0.7;
-
     /// <summary>Steps of the price sliders in dollars per million tokens, covering the rates published on ollama.com.</summary>
     private static readonly double[] PriceStepsInDollars = [0, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, double.PositiveInfinity];
 
@@ -273,9 +270,6 @@
 
     /// <summary>Orders offered by the sort selector, most useful first.</summary>
     private static readonly SortOrder[] SortOrders = Enum.GetValues<SortOrder>();
-
-    /// <summary>How a downloadable tag compares with the memory Ollama runs models in, as a badge colour, a word and the share it needs.</summary>
-    private sealed record MemoryFit(BadgeColor Color, string Label, string Hint);
 
     /// <summary>Orderings the catalog list can take.</summary>
     private enum SortOrder { Popular, Newest, Downloads, Smallest, Name }
@@ -467,45 +461,6 @@
                 ? $"{line} · loading sizes {modelsWithTags}/{CatalogService.Models.Count}"
                 : line;
         }
-    }
-
-    /// <summary>Compares a tag with the memory Ollama runs models in; null for cloud tags or when the hardware is unknown.</summary>
-    private MemoryFit? MemoryFitOf(CatalogTag tag)
-    {
-        // Cloud tags have no weights to hold in memory.
-        if (tag.SizeBytes is not { } sizeBytes)
-            return null;
-
-        // The budget is the VRAM with a GPU and the RAM without; unknown hardware gives no verdict.
-        long? budgetBytes = StatusMonitor.Current.InferenceMemoryBytes;
-        bool onGpu = StatusMonitor.Current.HasGpu;
-        if (budgetBytes is not { } budget)
-            return null;
-
-        // Fraction of the inference memory that the weights alone occupy.
-        double memoryShare = (double)sizeBytes / budget;
-
-        // The share is phrased once in the percentage format that the tooltip shows.
-        string sharePercent = memoryShare.ToString("P0", CultureInfo.InvariantCulture);
-
-        // The kind of memory depends on whether Ollama runs the models on a GPU.
-        string memoryPhrase = onGpu ? "VRAM of the GPU running Ollama" : "RAM of the machine running Ollama";
-
-        // The size tooltip puts the badge in figures, so the user sees how close to the limit the tag is.
-        string hint = $"Needs about {sharePercent} of the {Display.Bytes(budget)} of {memoryPhrase}";
-
-        // The share of memory decides the verdict; anything above the whole memory does not fit.
-        return memoryShare switch
-        {
-            // Room is left for the context window and for everything else running.
-            <= ComfortableMemoryShare => new MemoryFit(BadgeColor.Success, "fits", hint),
-            // It loads, but a long context or other applications may push it out of memory.
-            <= 1 => new MemoryFit(BadgeColor.Warning, "tight", hint),
-            // Part of the layers spill onto the CPU, much slower than on the GPU: a real problem, not just a margin warning like "tight".
-            _ when onGpu => new MemoryFit(BadgeColor.Danger, "CPU offload", hint),
-            // The weights alone exceed the memory the model would run in.
-            _ => new MemoryFit(BadgeColor.Danger, "too large", hint)
-        };
     }
 
     /// <summary>Orders the matching models; ties keep the popularity order of ollama.com.</summary>
