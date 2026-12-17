@@ -29,13 +29,29 @@ Ollamazing puts your whole [Ollama](https://ollama.com) installation in one dash
 
 ## Getting started
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [Ollama](https://ollama.com/download). Ollamazing runs on Windows, macOS and Linux.
+You need [Ollama](https://ollama.com/download) on the same machine. Ollamazing runs on Windows, macOS and Linux. There is no need to start Ollama first: Ollamazing starts it for you when none is running.
+
+### Download
+
+Every [release](https://github.com/mdesalvo/Ollamazing/releases/latest) carries a ready-to-run archive for each platform: `linux-x64`, `linux-arm64`, `win-x64`, `osx-arm64` (Apple silicon) and `osx-x64` (Intel). They need the [ASP.NET Core Runtime 10](https://dotnet.microsoft.com/download/dotnet/10.0), for example `apt install aspnetcore-runtime-10.0`, `winget install Microsoft.DotNet.AspNetCore.10` or `brew install dotnet`.
+
+| Platform | Run it |
+|---|---|
+| Linux | `tar xzf ollamazing-<version>-linux-x64.tar.gz` then `./ollamazing` |
+| Windows | unzip `ollamazing-<version>-win-x64.zip` then double-click `ollamazing.exe` |
+| macOS | `tar xzf ollamazing-<version>-osx-arm64.tar.gz` then `./ollamazing` from the Terminal |
+
+Then open http://localhost:5222. The executables are not signed: Windows SmartScreen asks for confirmation on the first launch, while on macOS you may need `xattr -d com.apple.quarantine ollamazing` before the first run.
+
+### From source
+
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 
 ```bash
 dotnet run --project Ollamazing.Web
 ```
 
-Then open http://localhost:5222. There is no need to start Ollama first: Ollamazing starts it for you when none is running.
+Then open http://localhost:5222.
 
 ## Your ollama.com account
 
@@ -43,9 +59,10 @@ Cloud models are billed to the ollama.com account linked to your Ollama server. 
 
 ## Settings
 
-All settings live in `Ollamazing.Web/appsettings.json`. The defaults suit an Ollama on the same machine, so most people never need to touch them. Any setting can also be given on the command line:
+All settings live in `appsettings.json`, next to the executable (`Ollamazing.Web/appsettings.json` in the sources). The defaults suit an Ollama on the same machine, so most people never need to touch them. Any setting can also be given on the command line:
 
 ```bash
+./ollamazing --Ollama:BaseUrl=http://192.168.1.10:11434
 dotnet run --project Ollamazing.Web -- --Ollama:BaseUrl=http://192.168.1.10:11434
 ```
 
