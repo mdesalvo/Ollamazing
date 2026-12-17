@@ -1,0 +1,48 @@
+# Attaches one framework-dependent archive per platform to every published release.
+name: Release executables
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      # The archive name comes from the tag, the assembly version from Directory.Build.props: they must agree.
+      - name: Check the version
+        run: |
+          version=$(dotnet msbuild Ollamazing.Web -getProperty:VersionPrefix)
+          if [[ "${TAG#v}" != "$version" ]]; then
+            echo "::error::Tag $TAG does not match VersionPrefix $version in Directory.Build.props"
+            exit 1
+          fi
+
+      # Linux and macOS get a .tar.gz, which keeps the executable bit; Windows gets a .zip.
+      - name: Publish and pack
+        run: |
+          for rid in linux-x64 linux-arm64 win-x64 osx-arm64 osx-x64; do
+            dotnet publish Ollamazing.Web -c Release -r "$rid" --self-contained false -o "out/$rid"
+            name="ollamazing-${TAG#v}-$rid"
+            if [[ "$rid" == win-* ]]; then
+              (cd "out/$rid" && zip -qr "../../$name.zip" .)
+            else
+              tar czf "$name.tar.gz" -C "out/$rid" .
+            fi
+          done
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" ollamazing-* --clobber
